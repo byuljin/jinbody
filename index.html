@@ -138,6 +138,11 @@
     border:1px solid var(--line);background:transparent;color:var(--ink-soft);cursor:pointer;
   }
   .range-row button.on{background:var(--plum);color:#fff;border-color:var(--plum)}
+  .range-slider{padding:0 4px 12px;color:var(--ink-soft);font-size:12px}
+  .range-slider label{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+  .range-slider output{font-weight:700;color:var(--plum)}
+  .range-slider input{width:100%;margin:0;accent-color:var(--plum);cursor:pointer}
+  .range-slider .ticks{display:flex;justify-content:space-between;font-size:10px;margin-top:4px}
   .range-delta{
     display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 6px;margin-bottom:12px;
     background:var(--paper);border-radius:12px;
@@ -206,6 +211,11 @@
   <div class="section-title">추이</div>
   <div class="chart-card">
     <div class="range-row" id="rangeBtns"></div>
+    <div class="range-slider">
+      <label for="rangeSlider">조회 기간 <output id="rangeSliderLabel">전체</output></label>
+      <input id="rangeSlider" type="range" min="1" max="13" step="1" value="13" aria-label="조회 기간 (개월)">
+      <div class="ticks"><span>1개월</span><span>3개월</span><span>6개월</span><span>9개월</span><span>전체</span></div>
+    </div>
     <div class="range-delta" id="rangeDelta"></div>
     <div class="chart-tabs" id="chartTabs"></div>
     <div class="chart-wrap"><canvas id="chart"></canvas></div>
@@ -441,17 +451,33 @@ function render({rows,live,err}){
     });
 
   const rb=document.getElementById('rangeBtns');
+  rb.replaceChildren();
+  const slider=document.getElementById('rangeSlider');
+  const sliderLabel=document.getElementById('rangeSliderLabel');
+  const maxMonths=Math.max(12,Math.ceil(daysBetween(DATA[0].date,DATA[DATA.length-1].date)/30));
+  slider.max=String(maxMonths+1);
+  const syncRange=()=>{
+    slider.value=currentRange==='all'?String(maxMonths+1):String(parseInt(currentRange,10));
+    sliderLabel.textContent=currentRange==='all'?'전체':parseInt(currentRange,10)+'개월';
+    slider.setAttribute('aria-valuetext',sliderLabel.textContent);
+    rb.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.r===currentRange));
+  };
+  slider.oninput=()=>{
+    currentRange=Number(slider.value)===maxMonths+1?'all':slider.value+'m';
+    syncRange(); draw(currentMetric);
+  };
   [['all','전체'],['3m','3개월'],['1m','1개월']].forEach(([k,label],i)=>{
     const b=document.createElement('button');
     b.textContent=label; b.dataset.r=k;
     if(k===currentRange) b.classList.add('on');
     b.onclick=()=>{
       rb.querySelectorAll('button').forEach(x=>x.classList.remove('on'));
-      b.classList.add('on'); currentRange=k; draw(currentMetric);
+      currentRange=k; syncRange(); draw(currentMetric);
     };
     rb.appendChild(b);
   });
 
+  syncRange();
   draw('weight');
 
 
@@ -614,7 +640,7 @@ const markerPlugin={
 /* --- 기간 슬라이스 + 7일 이동평균 --- */
 function sliceByRange(){
   if(currentRange==='all') return {rows:DATA,offset:0};
-  const days=currentRange==='1m'?30:90;
+  const days=Math.max(1,parseInt(currentRange,10)||1)*30;
   const lastDate=DATA[DATA.length-1].date;
   const cut=new Date(parse(lastDate).getTime()-days*86400000);
   let i=DATA.findIndex(r=>parse(r.date)>=cut);
