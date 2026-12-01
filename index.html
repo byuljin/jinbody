@@ -278,7 +278,7 @@ const sign=v=>(v>0?'+':'−')+Math.abs(v).toFixed(1);
 /* ================= 데이터 로드 ================= */
 async function load(){
   try{
-    const res=await fetch(API,{redirect:'follow'});
+    const res=await fetch(API,{redirect:'follow',cache:'no-store'});
     const j=await res.json();
     if(j&&j.ok&&Array.isArray(j.data)&&j.data.length) return {rows:j.data,live:true};
     throw new Error('bad payload');
@@ -300,7 +300,7 @@ function render({rows,live,err}){
   st.classList.add(live?'live':'snap');
   document.getElementById('statusText').textContent = live
     ? '시트에서 실시간으로 불러옴'
-    : '스냅샷 표시 중 · 시트 연결 실패 (CORS)';
+    : '과거 기록 표시 중 · 최신 데이터 연결 실패';
 
   const first=DATA[0], last=DATA[DATA.length-1];
   const today=todayISO();
@@ -312,7 +312,7 @@ function render({rows,live,err}){
   document.getElementById('totalDay').textContent = daysBetween(first.date,today)+1;
 
   /* --- 투여 --- */
-  const injections=DATA.filter(r=>r.dose);
+  const injections=ALL_DATA.filter(r=>Number(r.dose)>0).map(r=>({...r,dose:Number(r.dose)}));
   const lastInj=injections[injections.length-1];
   const n25=injections.filter(r=>r.dose===2.5).length;
   const n50=injections.filter(r=>r.dose===5).length;
