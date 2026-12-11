@@ -123,6 +123,24 @@
   .cycle-event .et{font-size:10.5px;font-weight:600;color:var(--coral);border:1px dashed #D7AAA1;border-radius:9px;padding:5px 7px;white-space:nowrap;background:#FFF8F6}
   .cycle-note{margin-top:14px;padding-top:12px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--ink-soft);line-height:1.55}
   .cycle-note b{color:var(--coral);font-weight:600}
+  .pcal-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 16px 14px}
+  .pcal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .pcal-head button{background:none;border:1px solid var(--line);border-radius:10px;width:34px;height:34px;font-size:16px;color:var(--ink);cursor:pointer}
+  .pcal-title{font-family:'Gowun Batang',serif;font-size:15px;font-weight:700}
+  .pcal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));row-gap:6px;text-align:center}
+  .pcal-w{font-size:11px;color:var(--ink-soft);padding-bottom:2px}
+  .pcal-d{position:relative;height:34px;display:flex;align-items:center;justify-content:center;font-family:'IBM Plex Mono',monospace;font-size:13px;color:var(--ink)}
+  .pcal-d .hl{position:absolute;top:6px;bottom:6px;left:3px;right:3px;border-radius:11px}
+  .pcal-d .hl.on{background:rgba(237,147,177,.5)}
+  .pcal-d .hl.pr{border:1.5px dashed #D4537E}
+  .pcal-d .hl.cl{left:0;border-top-left-radius:0;border-bottom-left-radius:0;border-left:none}
+  .pcal-d .hl.cr{right:0;border-top-right-radius:0;border-bottom-right-radius:0;border-right:none}
+  .pcal-d span{position:relative}
+  .pcal-d.on span{color:#72243E;font-weight:700;cursor:pointer}
+  .pcal-d.today span{border-bottom:2px solid var(--ink)}
+  .pcal-info{font-size:12.5px;color:var(--ink-soft);min-height:18px;margin-top:10px}
+  .pcal-legend{display:flex;gap:14px;font-size:11px;color:var(--ink-soft);margin-top:6px}
+  .pcal-legend i{display:inline-block;width:18px;height:9px;border-radius:5px;vertical-align:-1px;margin-right:4px}
 
   .goal-line{margin-top:7px;padding-top:7px;border-top:1px dashed var(--line);font-size:11.5px;color:var(--ink-soft)}
   .goal-line b{font-family:'IBM Plex Mono',monospace;font-weight:700;font-size:13px;color:var(--teal)}
@@ -240,6 +258,21 @@
     </div>
     <div class="cycle-flow" id="cycleFlow"></div>
     <div class="cycle-note" id="cycleNote"></div>
+  </div>
+
+  <div class="section-title">생리 달력 <span>날짜로 보기</span></div>
+  <div class="pcal-card">
+    <div class="pcal-head">
+      <button id="pcalPrev" aria-label="이전 달">‹</button>
+      <div class="pcal-title" id="pcalTitle"></div>
+      <button id="pcalNext" aria-label="다음 달">›</button>
+    </div>
+    <div class="pcal-grid" id="pcalGrid"></div>
+    <div class="pcal-info" id="pcalInfo"></div>
+    <div class="pcal-legend">
+      <span><i style="background:rgba(237,147,177,.5)"></i>생리 기록</span>
+      <span><i style="border:1.5px dashed #D4537E"></i>다음 예상</span>
+    </div>
   </div>
 
   <footer id="footer"></footer>
@@ -490,6 +523,68 @@ function render({rows,live,err}){
 
 function esc(s){return String(s).replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]))}
 
+/* --- 생리 달력 (형광펜처럼 연속된 날을 띠로 잇는다) --- */
+let PCAL={on:new Map(),pred:new Set(),y:0,m:0,minKey:'',maxKey:'',today:''};
+function renderPeriodCalendar(entries,liveDays,today){
+  const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return iso(d)};
+  const on=new Map(); const live=new Set(liveDays);
+  entries.forEach((e,i)=>{
+    const info={start:e.start,duration:e.duration,ended:e.ended,next:entries[i+1]?entries[i+1].gap:null};
+    for(let k=0;k<e.duration;k++){const d=addDays(e.start,k); if(e.source==='history'||live.has(d)) on.set(d,{...info,nth:k+1});}
+  });
+  const pred=new Set();
+  const gaps=entries.slice(1).map(e=>e.gap).filter(g=>g<=45).slice(-4);
+  if(gaps.length){
+    const avg=Math.round(gaps.reduce((a,b)=>a+b,0)/gaps.length);
+    const durs=entries.filter(e=>e.ended).slice(-4).map(e=>e.duration);
+    const dur=durs.length?Math.round(durs.reduce((a,b)=>a+b,0)/durs.length):5;
+    const ps=addDays(entries[entries.length-1].start,avg);
+    for(let k=0;k<dur;k++) pred.add(addDays(ps,k));
+    PCAL.predStart=ps; PCAL.avg=avg;
+  }
+  const keys=[...on.keys(),...pred].sort();
+  const t=parse(today);
+  Object.assign(PCAL,{on,pred,today,y:t.getFullYear(),m:t.getMonth(),minKey:keys[0].slice(0,7),maxKey:keys[keys.length-1].slice(0,7)});
+  document.getElementById('pcalPrev').onclick=()=>movePcal(-1);
+  document.getElementById('pcalNext').onclick=()=>movePcal(1);
+  drawPcal();
+}
+function movePcal(dir){
+  let y=PCAL.y,m=PCAL.m+dir; if(m<0){m=11;y--} if(m>11){m=0;y++}
+  const key=`${y}-${pad(m+1)}`;
+  if(key<PCAL.minKey||key>PCAL.maxKey) return;
+  PCAL.y=y;PCAL.m=m;drawPcal();
+}
+function drawPcal(){
+  const {y,m,on,pred,today}=PCAL;
+  const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  document.getElementById('pcalTitle').textContent=`${y}년 ${m+1}월`;
+  const info=document.getElementById('pcalInfo');
+  info.textContent=PCAL.predStart?`다음 예상 시작 ${md(PCAL.predStart)} (최근 간격 평균 ${PCAL.avg}일)`:'';
+  const grid=document.getElementById('pcalGrid');
+  let html='일월화수목금토'.split('').map(w=>`<div class="pcal-w">${w}</div>`).join('');
+  const first=new Date(y,m,1).getDay(), n=new Date(y,m+1,0).getDate();
+  for(let i=0;i<first;i++) html+='<div></div>';
+  for(let d=1;d<=n;d++){
+    const dt=new Date(y,m,d), k=iso(dt), dw=dt.getDay();
+    const pk=iso(new Date(y,m,d-1)), nk=iso(new Date(y,m,d+1));
+    const set=on.has(k)?'on':pred.has(k)?'pr':'';
+    let hl='';
+    if(set){
+      const has=x=>set==='on'?on.has(x):pred.has(x);
+      const L=has(pk)&&dw!==0&&d!==1, R=has(nk)&&dw!==6&&d!==n;
+      hl=`<div class="hl ${set}${L?' cl':''}${R?' cr':''}"></div>`;
+    }
+    html+=`<div class="pcal-d${set==='on'?' on':''}${k===today?' today':''}" data-k="${k}">${hl}<span>${d}</span></div>`;
+  }
+  grid.innerHTML=html;
+  grid.querySelectorAll('.pcal-d.on').forEach(el=>el.onclick=()=>{
+    const p=on.get(el.dataset.k);
+    info.textContent=`${md(p.start)} 시작 · ${p.nth}일째 · ${p.ended?p.duration+'일간':'진행 중'}${p.next?` · 다음까지 ${p.next}일`:''}`;
+  });
+}
+
 /* --- 생리 주기 (평균 없이 변화 흐름 중심) --- */
 
 function renderCycle(today){
@@ -570,6 +665,7 @@ function renderCycle(today){
       <div class="sp"></div>
     </div>`;
 
+  renderPeriodCalendar(entries,liveDays,today);
   flow.innerHTML=html;
   requestAnimationFrame(()=>{ flow.scrollLeft=flow.scrollWidth; });
 
